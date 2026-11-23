@@ -304,6 +304,7 @@ input[type="number"]::-webkit-inner-spin-button{
 <div class="form-field"><label for="loginEmail">Email</label><input id="loginEmail" type="email" placeholder="請輸入 Email" autocomplete="username"></div>
 <div class="form-field"><label for="loginPassword">密碼</label><input id="loginPassword" type="password" placeholder="請輸入密碼" autocomplete="current-password" onkeydown="if(event.key==='Enter') login()"></div>
 <button onclick="login()">登入系統</button>
+<button type="button" id="forgotPasswordBtn" onclick="openForgotPassword()" style="background:transparent;color:#34546b;text-decoration:underline;padding:8px;border:0;margin:2px 0">忘記密碼？</button>
 <button class="btn-secondary" onclick="loginWithPasskey()">使用 Face ID／裝置解鎖登入</button>
 <div style="text-align:center;color:#78909c;font-size:12px;margin-top:10px">
 第一次仍請用 Email＋密碼登入，登入後即可設定 Face ID。
@@ -312,6 +313,24 @@ input[type="number"]::-webkit-inner-spin-button{
 </div>
 </div>
 
+<div id="passwordRecoveryScreen" class="container" style="display:none;max-width:430px;margin:70px auto">
+<div class="card" style="padding:30px">
+<div class="login-brand"><div class="logo-mark">晨</div><h1>晨安企業</h1></div>
+<h2 id="recoveryTitle">忘記密碼</h2>
+<div id="recoveryEmailForm">
+<p style="font-size:14px;color:#607d8b">請輸入登入使用的 Email，系統會寄送重設密碼連結。</p>
+<label for="recoveryEmail">Email</label><input id="recoveryEmail" type="email" autocomplete="email" placeholder="請輸入登入 Email">
+<button id="sendRecoveryBtn" type="button" onclick="sendPasswordRecoveryEmail()">寄送重設密碼信</button>
+</div>
+<div id="recoveryNewPasswordForm" style="display:none">
+<p style="font-size:14px;color:#607d8b">請設定新密碼，完成後返回登入畫面。</p>
+<label for="recoveryNewPassword">新密碼</label><input id="recoveryNewPassword" type="password" autocomplete="new-password" placeholder="至少 8 碼">
+<label for="recoveryConfirmPassword">確認新密碼</label><input id="recoveryConfirmPassword" type="password" autocomplete="new-password" placeholder="再次輸入新密碼">
+<button id="saveRecoveryBtn" type="button" onclick="saveRecoveredPassword()">儲存新密碼</button>
+</div>
+<div id="recoveryMessage" class="message" role="status" aria-live="polite"></div>
+<button type="button" class="btn-secondary" onclick="backToLoginFromRecovery()">返回登入</button>
+</div></div>
 <div id="app" class="container">
 <div class="app-layout">
 <aside class="sidebar">
@@ -965,6 +984,73 @@ function openPasswordModalForNormalChange(){
   document.getElementById("passwordChangeMessage").textContent="";
   setTimeout(()=>document.getElementById("newPassword")?.focus(),50);
 }
+
+// 忘記密碼：由 Supabase Auth 寄信，不暴露管理者金鑰。
+let recoveryMode=false;
+function setRecoveryScreen(isNewPassword=false){
+  recoveryMode=true;
+  document.getElementById("loginScreen").style.display="none";
+  document.getElementById("app").style.display="none";
+  document.getElementById("passwordRecoveryScreen").style.display="block";
+  document.getElementById("recoveryEmailForm").style.display=isNewPassword?"none":"block";
+  document.getElementById("recoveryNewPasswordForm").style.display=isNewPassword?"block":"none";
+  document.getElementById("recoveryTitle").textContent=isNewPassword?"設定新密碼":"忘記密碼";
+}
+window.openForgotPassword=function(){
+  document.getElementById("recoveryEmail").value=document.getElementById("loginEmail").value.trim();
+  document.getElementById("recoveryMessage").textContent="";
+  setRecoveryScreen(false);
+};
+window.sendPasswordRecoveryEmail=async function(){
+  const email=document.getElementById("recoveryEmail").value.trim();
+  const msg=document.getElementById("recoveryMessage");
+  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)){msg.textContent="請輸入正確的 Email。";return;}
+  const btn=document.getElementById("sendRecoveryBtn");btn.disabled=true;
+  msg.textContent="寄送中…";
+  try{
+    const redirectTo=window.location.origin+window.location.pathname;
+    const {error}=await client.auth.resetPasswordForEmail(email,{redirectTo});
+    if(error)throw error;
+    msg.textContent="如果此 Email 已註冊，將收到重設密碼信。請檢查收件匣與垃圾郵件。";
+  }catch(err){msg.textContent="寄送失敗："+(err?.message||String(err));}
+  finally{btn.disabled=false;}
+};
+window.saveRecoveredPassword=async function(){
+  const msg=document.getElementById("recoveryMessage");
+  const p1=document.getElementById("recoveryNewPassword").value;
+  const p2=document.getElementById("recoveryConfirmPassword").value;
+  if(p1.length<8){msg.textContent="新密碼至少需要 8 碼。";return;}
+  if(p1!==p2){msg.textContent="兩次輸入的密碼不一致。";return;}
+  const btn=document.getElementById("saveRecoveryBtn");btn.disabled=true;
+  try{
+    const {data:{session}}=await client.auth.getSession();
+    if(!session)throw new Error("重設連結已失效，請重新寄送重設信。");
+    const {error}=await client.auth.updateUser({password:p1});
+    if(error)throw error;
+    await client.auth.signOut();
+    recoveryMode=false;
+    document.getElementById("recoveryNewPassword").value="";
+    document.getElementById("recoveryConfirmPassword").value="";
+    document.getElementById("passwordRecoveryScreen").style.display="none";
+    document.getElementById("loginScreen").style.display="block";
+    document.getElementById("loginPassword").value="";
+    document.getElementById("loginMessage").textContent="密碼重設完成，請使用新密碼登入。";
+    history.replaceState(null,"",window.location.pathname+window.location.search);
+  }catch(err){msg.textContent="重設失敗："+(err?.message||String(err));}
+  finally{btn.disabled=false;}
+};
+window.backToLoginFromRecovery=function(){
+  recoveryMode=false;
+  document.getElementById("passwordRecoveryScreen").style.display="none";
+  document.getElementById("loginScreen").style.display="block";
+  document.getElementById("recoveryMessage").textContent="";
+};
+function isRecoveryCallback(){
+  const h=window.location.hash;
+  const q=window.location.search;
+  return /(?:type=recovery|access_token=|token_hash=)/.test(h) && (/type=recovery/.test(h)||/type=recovery/.test(q));
+}
+if(isRecoveryCallback())setRecoveryScreen(true);
 
 window.login=async function(){
   const email=document.getElementById("loginEmail").value.trim();
@@ -2817,7 +2903,7 @@ window.downloadBillingExcel=async function(){
 
 async function checkLogin(){
   const {data:{session}}=await client.auth.getSession();
-  if(!session)return;
+  if(!session||recoveryMode||isRecoveryCallback())return;
 
   const result=await loadCurrentUserProfile();
   if(result.ok){
@@ -2829,7 +2915,12 @@ async function checkLogin(){
 }
 
 client.auth.onAuthStateChange(async (event,session)=>{
-  if(event==="SIGNED_OUT"){
+  if(event==="PASSWORD_RECOVERY"){
+    setRecoveryScreen(true);
+    document.getElementById("recoveryMessage").textContent="";
+    return;
+  }
+  if(event==="SIGNED_OUT" && !recoveryMode){
     document.getElementById("app").style.display="none";
     document.getElementById("loginScreen").style.display="block";
   }

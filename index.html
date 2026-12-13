@@ -395,7 +395,7 @@ input[type="number"]::-webkit-inner-spin-button{
 <div id="invPreview" class="form-hint" style="margin:10px 0"></div><button id="transactionSaveBtn" type="submit">儲存發票（Enter）</button><button id="transactionCancelBtn" type="button" class="btn-secondary" style="display:none" onclick="resetTaxInvoice()">取消修改</button></form></div>
 <div class="card"><h2>發票營業稅明細及統計</h2><div class="grid"><div class="form-field"><label>查看月份</label><input id="invMonth" type="text" inputmode="numeric" autocomplete="off" placeholder="例如 12 或 11512" onchange="applyInvoiceMonth()" onkeydown="if(event.key==='Enter'){event.preventDefault();applyInvoiceMonth();}"></div><div class="form-field"><label>查看人員</label><select id="invPersonFilter" onchange="renderTaxInvoices()"><option value="">全部人員</option></select></div></div>
 <div class="report-actions"><button onclick="invEl('invPersonFilter').value='';renderTaxInvoices()">顯示全部</button><button class="btn-secondary" onclick="exportTaxInvoices()">Excel 匯出</button></div><p id="invStatus" role="status"></p><div id="invSummary" class="summary" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))"></div>
-<div class="table-wrap"><table><thead><tr id="invDetailHead"></tr></thead><tbody id="transactionList"></tbody><tfoot id="invDetailFoot"></tfoot></table></div></div></section>
+<div class="table-wrap"><table><thead><tr id="invDetailHead"></tr></thead><tbody id="transactionList"></tbody><tfoot id="invDetailFoot"></tfoot></table></div></div><div class="card" id="periodTaxPanel" style="margin-top:16px;display:none"><h3>每期營業稅</h3><form id="periodTaxForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><input id="ptPeriod" placeholder="日期 11407-08" required style="width:140px"><input id="ptDue" type="number" min="0" step="1" placeholder="應繳金額" required style="width:140px"><input id="ptAgent" type="number" min="0" step="1" placeholder="代開金額" required style="width:140px"><span>實際繳納：<strong id="ptPreview">0</strong></span><button type="submit">儲存（Enter）</button><button type="button" id="ptCancel" hidden>取消修改</button></form><div id="ptStatus"></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>應繳金額</th><th>代開金額</th><th>實際繳納</th><th>操作</th></tr></thead><tbody id="ptRows"></tbody></table></div></div></section>
 
 <!-- 行事曆 -->
 <section id="calendar" class="section">
@@ -820,6 +820,8 @@ function renderCurrentUserBar(){
   const calendarNavBtn=document.getElementById("calendarNavBtn");
   const calendarSection=document.getElementById("calendar");
   const isAdmin=currentUserRole==="admin";
+  const ptPanel=document.getElementById("periodTaxPanel");
+  if(ptPanel && !canViewPeriodTax()){ptPanel.style.display="none";ptData=[];ptReady=false;invEl("ptRows").replaceChildren();ptReset();}
 
   if(calendarNavBtn)calendarNavBtn.style.display=isAdmin?"":"none";
 
@@ -1102,6 +1104,7 @@ window.logout=async function(){
   await client.auth.signOut();
   currentUser=null;
   currentUserRole=null;
+  document.getElementById("periodTaxPanel").style.display="none";ptData=[];ptReady=false;invEl("ptRows").replaceChildren();ptReset();
   currentUserDisplayName="";
   currentUserMustChangePassword=false;
 
@@ -1149,7 +1152,7 @@ async function showApp(){
 }
 
 window.showTab=function(tabName,button){
- if(tabName==='transactions')loadTransactions();
+ if(tabName==='transactions'){loadTransactions();loadPeriodTax();}
 
   if(tabName==="calendar" && currentUserRole!=="admin"){
     tabName="home";
@@ -1166,6 +1169,14 @@ window.showTab=function(tabName,button){
 const TAX_CATEGORY='發票營業稅';
 let taxInvoices=[], taxReady=false, taxBusy=false;
 const invEl=id=>document.getElementById(id);
+function canViewPeriodTax(){return currentUserRole==='admin' && String(currentUser?.email||'').trim().toLowerCase()!=='keigo5257@yahoo.com.tw';}
+const PT_CATEGORY='每期營業稅';let ptEditing=null,ptBusy=false,ptReady=false,ptData=[];
+function ptPreview(){invEl('ptPreview').textContent=money((Number(invEl('ptDue').value)||0)-(Number(invEl('ptAgent').value)||0));}
+function ptReset(){ptEditing=null;invEl('periodTaxForm').reset();invEl('ptCancel').hidden=true;ptPreview();}
+async function loadPeriodTax(){const panel=invEl('periodTaxPanel');panel.style.display=canViewPeriodTax()?'':'none';if(!canViewPeriodTax()){ptData=[];ptReady=false;invEl('ptRows').replaceChildren();ptReset();return;}ptReady=false;invEl('ptStatus').textContent='載入中…';try{const {data,error}=await client.from('transactions').select('*').eq('category',PT_CATEGORY).order('date');if(error)throw error;if(!canViewPeriodTax())return;ptData=data.map(r=>{try{return {...r,...JSON.parse(r.note)};}catch{return null;}}).filter(r=>r&&r.period);const body=invEl('ptRows');body.replaceChildren();for(const r of ptData){const tr=body.insertRow();for(const v of [r.period,money(r.amount),money(r.agent),money(Number(r.amount)-Number(r.agent))])tr.insertCell().textContent=v;const td=tr.insertCell();for(const [label,fn] of [['修改',()=>{ptEditing=r.id;invEl('ptPeriod').value=r.period;invEl('ptDue').value=r.amount;invEl('ptAgent').value=r.agent;invEl('ptCancel').hidden=false;ptPreview();invEl('ptPeriod').focus();}],['刪除',async()=>{if(!canViewPeriodTax()||ptBusy||!ptReady||!confirm('確定刪除 '+r.period+'？'))return;ptBusy=true;try{const {error}=await client.from('transactions').delete().eq('id',r.id).eq('category',PT_CATEGORY).select('id').single();if(error)throw error;if(ptEditing===r.id)ptReset();await loadPeriodTax();}catch(e){alert(e.message);}finally{ptBusy=false;}}]]){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;td.append(b);}}ptReady=true;invEl('ptStatus').textContent='';}catch(e){invEl('ptStatus').textContent='讀取失敗：'+e.message;}}
+invEl('ptDue').addEventListener('input',ptPreview);invEl('ptAgent').addEventListener('input',ptPreview);invEl('ptCancel').onclick=ptReset;
+invEl('periodTaxForm').addEventListener('submit',async e=>{e.preventDefault();if(ptBusy||!ptReady||!canViewPeriodTax())return;const period=invEl('ptPeriod').value.trim(),due=Number(invEl('ptDue').value),agent=Number(invEl('ptAgent').value),m=/^(\d{3})(01|03|05|07|09|11)-(02|04|06|08|10|12)$/.exec(period);if(!m||Number(m[3])!==Number(m[2])+1||!Number.isSafeInteger(due)||!Number.isSafeInteger(agent)||due<0||agent<0){alert('請輸入正確期別及非負整數金額');return;}if(ptData.some(r=>r.period===period&&r.id!==ptEditing)){alert('此期已有資料，請使用修改');return;}ptBusy=true;try{const payload={date:(Number(m[1])+1911)+'-'+m[2]+'-01',type:'收入',category:PT_CATEGORY,description:period,amount:due,note:JSON.stringify({period,agent})};const q=ptEditing===null?client.from('transactions').insert(payload):client.from('transactions').update(payload).eq('id',ptEditing).eq('category',PT_CATEGORY);const {error}=await q.select('id').single();if(error)throw error;ptReset();await loadPeriodTax();invEl('ptPeriod').focus();}catch(e){alert('儲存失敗：'+e.message);}finally{ptBusy=false;}});
+
 const tax5=n=>Math.round(n*0.05), tax8=n=>Math.round((n+tax5(n))*0.08), tax10=n=>Math.round((n+tax5(n))*0.10);
 function invoicePreview(){const n=Number(invEl('invAmount').value)||0;invEl('invPreview').textContent=`營業稅 5%：${money(tax5(n))}　含稅：${money(n+tax5(n))}　另計 8%：${money(tax8(n))}　另計 10%：${money(tax10(n))}`;}
 function decodeTax(r){try{const m=JSON.parse(r.note);if(!m.company)return null;return {...r,...m,person:m.person||'',amount:Number(r.amount)};}catch(e){return null;}}

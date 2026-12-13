@@ -296,7 +296,14 @@ input[type="number"]::-webkit-inner-spin-button{
 .quick-search-results.open{display:block}
 .quick-search-choice{display:block;width:100%;text-align:left;padding:11px 13px;margin:0;border:0;border-radius:0;background:white;color:#263238;font-weight:400}
 .quick-search-choice:hover,.quick-search-choice.active{background:#e4f3f8}
-</style></head>
+</style><style>
+@media (max-width:700px){
+#transactions #invDetailHead th:nth-child(3),#transactions #transactionList td:nth-child(3){min-width:140px;white-space:nowrap;}
+#transactions #invDetailHead th:nth-child(2),#transactions #transactionList td:nth-child(2){white-space:nowrap;}
+#transactions .table-wrap{overflow-x:auto;}
+}
+</style>
+</head>
 <body>
 <div id="pullRefreshIndicator" aria-hidden="true"><div class="pull-spinner"></div></div>
 
@@ -1187,7 +1194,7 @@ function invoiceLimitedMobile(){return currentUserRole!=='admin' && String(curre
 invoiceMobileView.addEventListener('change',()=>{if(currentUser)renderTaxInvoices();});
 function renderTaxInvoices(){const rows=filteredTaxInvoices(),t=taxTotals(rows),rates=invoiceDetailRates();const summaries=invoiceLimitedMobile()?[['發票張數',rows.length],['含稅合計',t[2]],...rates.map(rate=>[rate+'%',rows.reduce((sum,r)=>sum+(invoiceRateValue(r,rate)||0),0)])]:[['發票張數',rows.length],['未稅合計',t[0]],['營業稅 5%',t[1]],['含稅合計',t[2]],['8%',t[3]],['10%',t[4]]];invEl('invSummary').classList.toggle('invoice-compact-mobile',invoiceLimitedMobile());invEl('invSummary').innerHTML=summaries.map(([x,n])=>`<div class="summary-box">${x}<strong>${money(n)}</strong></div>`).join('');
 const head=invEl('invDetailHead');head.replaceChildren();for(const label of ['姓名','日期','抬頭','應稅',...rates.map(r=>r+'%'),'操作']){const th=document.createElement('th');th.textContent=label;head.append(th);}
-const body=invEl('transactionList');body.replaceChildren();for(const r of rows){const tr=document.createElement('tr');for(const v of [r.person||"未指定",displayDate(r.date),r.company,money(r.amount+tax5(r.amount)),...rates.map(rate=>{const n=invoiceRateValue(r,rate);return n===null?'—':money(n);})]){const td=tr.insertCell();td.textContent=v;}const td=tr.insertCell();td.className='actions';for(const [label,cls,fn] of [['修改','btn-secondary',()=>editTaxInvoice(r)],['刪除','btn-danger',()=>deleteTaxInvoice(r)]]){const b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=fn;td.append(b);}body.append(tr);}
+const body=invEl('transactionList');body.replaceChildren();for(const r of rows){const tr=document.createElement('tr');for(const v of [r.person||"未指定",displayDate(r.date).slice(-5),r.company,money(r.amount+tax5(r.amount)),...rates.map(rate=>{const n=invoiceRateValue(r,rate);return n===null?'—':money(n);})]){const td=tr.insertCell();td.textContent=v;}const td=tr.insertCell();td.className='actions';for(const [label,cls,fn] of [['修改','btn-secondary',()=>editTaxInvoice(r)],['刪除','btn-danger',()=>deleteTaxInvoice(r)]]){const b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=fn;td.append(b);}body.append(tr);}
 const foot=invEl('invDetailFoot');foot.replaceChildren();const tr=foot.insertRow();tr.style.fontWeight='bold';tr.style.background='#f2f5f6';const label=tr.insertCell();label.colSpan=4;label.textContent='總計';for(const rate of rates){const td=tr.insertCell();td.textContent=money(rows.reduce((sum,r)=>sum+(invoiceRateValue(r,rate)||0),0));}tr.insertCell();}
 function resetTaxInvoice(){editingTransactionId=null;invEl('tDate').value=displayDate(today());for(const id of ['invPerson','invCompany','invAmount'])invEl(id).value='';invEl('transactionFormTitle').textContent='新增發票';invEl('transactionSaveBtn').textContent='儲存發票（Enter）';invEl('transactionCancelBtn').style.display='none';invoicePreview();}
 function editTaxInvoice(r){editingTransactionId=r.id;for(const [id,v] of Object.entries({tDate:displayDate(r.date),invPerson:r.person,invCompany:r.company,invAmount:r.amount}))invEl(id).value=v;invEl('transactionFormTitle').textContent='修改發票';invEl('transactionSaveBtn').textContent='儲存修改';invEl('transactionCancelBtn').style.display='inline-block';invoicePreview();invEl('transactions').scrollIntoView({behavior:'smooth'});}

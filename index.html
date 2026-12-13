@@ -1162,7 +1162,7 @@ async function loadTransactions(){taxReady=false;taxInvoices=[];renderTaxInvoice
 function taxPeriod(date){const [y,m]=String(date).split('-').map(Number);const start=m%2?m:m-1;return String(y-1911)+String(start).padStart(2,'0')+'-'+String(start+1).padStart(2,'0');}
 function refreshTaxPeriods(selected){const el=invEl('invMonth'),old=selected||el.value||taxPeriod(today());const y=Number(today().slice(0,4));const periods=new Set([old]);for(let yr=y-2;yr<=y+2;yr++)for(let m=1;m<=12;m+=2)periods.add(taxPeriod(`${yr}-${m}-01`));for(const r of taxInvoices)periods.add(taxPeriod(r.date));el.replaceChildren(...[...periods].sort((a,b)=>b.localeCompare(a)).map(p=>new Option(p,p)));el.value=old;}
 function setTaxPeriod(date){refreshTaxPeriods(taxPeriod(date));}
-function filteredTaxInvoices(){const m=invEl('invMonth').value||taxPeriod(today());const p=invEl('invPersonFilter').value;return taxInvoices.filter(r=>taxPeriod(r.date)===m&&(!p||(p==='__unassigned'?!r.person:r.person===p))).sort((a,b)=>b.date.localeCompare(a.date));}
+function filteredTaxInvoices(){const m=invEl('invMonth').value||taxPeriod(today());const p=invEl('invPersonFilter').value;return taxInvoices.filter(r=>taxPeriod(r.date)===m&&(!p||(p==='__unassigned'?!r.person:r.person===p))).sort((a,b)=>a.date.localeCompare(b.date));}
 function taxTotals(rows){return rows.reduce((t,r)=>[t[0]+r.amount,t[1]+tax5(r.amount),t[2]+r.amount+tax5(r.amount),t[3]+tax8(r.amount),t[4]+tax10(r.amount)],[0,0,0,0,0]);}
 function invoicePersonRate(person){const p=String(person||'').trim();if(p==='大璁'||p==='大蔥'||p==='大葱'||p==='大聰')return 8;if(p==='杰哥'||p==='傑哥')return 10;return 0;}
 function invoiceDetailRates(){const p=invEl('invPersonFilter').value;const rate=invoicePersonRate(p);return rate?[rate]:[8,10];}

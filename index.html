@@ -1254,10 +1254,33 @@ window.cancelEmployeeEdit=function(){
   document.getElementById("employeeCancelBtn").style.display="none";
   ["eName","ePhone","ePlate","eNote"].forEach(id=>document.getElementById(id).value="");
 };
+// 保留外鍵與歷史名稱，只在日常名單移除此筆。
+function masterArchived(row){return !!row?.archived_at;}
+function historicalMasterName(row,label){return label+(masterArchived(row)?"（已刪除）":"");}
+async function archiveMaster(table,id){
+  const {data,error}=await client.from(table).update({archived_at:new Date().toISOString()}).eq("id",id).select("id,archived_at").single();
+  if(error){
+    if(/archived_at|schema cache/i.test(error.message||"")) alert("尚未完成資料庫更新，請先執行新版附帶的 SQL，再重新整理。");
+    else alert("刪除失敗："+error.message);
+    return false;
+  }
+  if(!data?.archived_at){alert("刪除未完成，請重新整理並確認權限。");return false;}
+  return true;
+}
+function clearHistoricalTripOptions(select){
+  if(select)Array.from(select.options).filter(o=>o.dataset.historical==="1").forEach(o=>o.remove());
+}
+function setHistoricalTripOption(select,id,label,archived){
+  if(!select)return;
+  clearHistoricalTripOptions(select);
+  if(id&&!Array.from(select.options).some(o=>o.value===String(id))){
+    const o=new Option(label+(archived?"（已刪除）":""),String(id));o.dataset.historical="1";select.add(o);
+  }
+  select.value=String(id||"");
+}
 window.deleteEmployee=async function(id){
-  if(!confirm("確定要刪除這位司機嗎？如果已有趟次資料，刪除可能會被資料庫阻擋。"))return;
-  const {error}=await client.from("employees").delete().eq("id",id);
-  if(error){alert("刪除失敗："+error.message);return}
+  if(!confirm("確定刪除這位司機？原有趟次及薪資紀錄會保留。"))return;
+  if(!await archiveMaster("employees",id))return;
   if(String(editingEmployeeId)===String(id))cancelEmployeeEdit();
   await loadEmployees();
   renderCalendarDriverFilter();renderCalendarLegend();renderCalendar();
@@ -1268,6 +1291,7 @@ async function loadEmployees(){
   employees=data||[];
   const list=document.getElementById("employeeList"); list.innerHTML="";
   const select=document.getElementById("tripDriver");
+  const previousDriver=select.value;
   select.innerHTML='<option value="">請選擇司機</option>';
   const recordSelect=document.getElementById("tripRecordDriver");
   if(recordSelect){
@@ -1276,17 +1300,23 @@ async function loadEmployees(){
     employees.forEach(employee=>{
       const opt=document.createElement("option");
       opt.value=employee.id;
-      opt.textContent=employee.license_plate ? `${employee.name}｜${employee.license_plate}` : employee.name;
+      opt.textContent=historicalMasterName(employee,employee.license_plate ? `${employee.name}｜${employee.license_plate}` : employee.name);
       recordSelect.appendChild(opt);
     });
     if(currentRecordDriver)recordSelect.value=currentRecordDriver;
   }
-  employees.forEach(employee=>{
+  employees.filter(e=>!masterArchived(e)).forEach(employee=>{
     const row=document.createElement("tr");
     row.innerHTML=`<td>${safe(employee.name)}</td><td>${safe(employee.phone)}</td><td>${safe(employee.license_plate)}</td><td>${safe(employee.note)}</td><td><div class="actions"><button class="btn-secondary" onclick="editEmployee(${employee.id})">修改</button><button class="btn-danger" onclick="deleteEmployee(${employee.id})">刪除</button></div></td>`;
     list.appendChild(row);
     const opt=document.createElement("option"); opt.value=employee.id; opt.textContent=employee.license_plate ? `${employee.name}｜${employee.license_plate}` : employee.name; select.appendChild(opt);
   });
+  const oldDriver=employees.find(e=>String(e.id)===previousDriver);
+  const original=editingTripId?window._tripCache?.find(t=>String(t.id)===String(editingTripId)):null;
+  if(previousDriver&&oldDriver&&(!masterArchived(oldDriver)||String(original?.employee_id)===previousDriver)){
+    setHistoricalTripOption(select,previousDriver,oldDriver.name,masterArchived(oldDriver));
+  }
+  renderTripSettlementDriverFilter();
 }
   renderTripSettlementDriverFilter();
 
@@ -1386,11 +1416,14 @@ window.cancelCustomerEdit=function(){
 };
 
 window.deleteCustomer=async function(id){
-  if(!confirm("確定要刪除這位客戶嗎？如果此客戶已有項目或趟次資料，資料庫可能會阻擋刪除。"))return;
-  const {error}=await client.from("customers").delete().eq("id",id);
-  if(error){alert("刪除失敗："+error.message);return}
-  if(String(editingCustomerId)===String(id))cancelCustomerEdit();
+  if(!confirm("確定刪除這位客戶？原有趟次及請款紀錄會保留。"))return;
+  if(!await archiveMaster("customers",id))return;
+  if(String(editingCustomerId)===String(id)||document.getElementById("combinedCustomer").value===String(id))cancelCustomerEdit();
+  const wasSelected=document.getElementById("tripCustomer").value===String(id);
   await loadCustomers();
+  await loadCustomerQuoteReport();
+  if(wasSelected&&!editingTripId){await loadTripItems();await loadTripLocations();}
+  populateBillingCustomers();
 };
 
 async function loadCustomers(){
@@ -1399,6 +1432,7 @@ async function loadCustomers(){
   customers=data||[];
   const combined=document.getElementById("combinedCustomer");
   const tripCustomer=document.getElementById("tripCustomer");
+  const previousCustomer=tripCustomer?.value||"";
   const tripRecordCustomer=document.getElementById("tripRecordCustomer");
   const currentTripRecordCustomer=tripRecordCustomer?.value||"";
   if(combined)combined.innerHTML='<option value="">新增客戶（請填寫下方公司抬頭）</option>';
@@ -1409,22 +1443,28 @@ async function loadCustomers(){
   const list=document.getElementById("customerList");
   if(list)list.innerHTML="";
   customers.forEach(customer=>{
-    if(list){
+    if(list&&!masterArchived(customer)){
       const row=document.createElement("tr");
       row.innerHTML=`<td>${safe(customer.name)}</td><td>${safe(customer.tax_id)}</td><td>${safe(customer.contact_name)}</td><td>${safe(customer.phone)}</td><td>${safe(customer.address)}</td><td>${safe(customer.note)}</td><td><div class="actions"><button class="btn-secondary" onclick="editCustomer(${customer.id})">修改</button><button class="btn-danger" onclick="deleteCustomer(${customer.id})">刪除</button></div></td>`;
       list.appendChild(row);
     }
     [combined,tripCustomer].forEach(select=>{
-      if(!select)return;
+      if(!select||masterArchived(customer))return;
       const opt=document.createElement("option"); opt.value=customer.id; opt.textContent=customer.name; select.appendChild(opt);
     });
     if(tripRecordCustomer){
-      const tro=document.createElement("option"); tro.value=customer.id; tro.textContent=customer.name; tripRecordCustomer.appendChild(tro);
+      const tro=document.createElement("option"); tro.value=customer.id; tro.textContent=historicalMasterName(customer,customer.name); tripRecordCustomer.appendChild(tro);
     }
-    if(reportCustomer){
+    if(reportCustomer&&!masterArchived(customer)){
       const ro=document.createElement("option"); ro.value=customer.id; ro.textContent=customer.name; reportCustomer.appendChild(ro);
     }
   });
+  const oldCustomer=customers.find(c=>String(c.id)===previousCustomer);
+  const original=editingTripId?window._tripCache?.find(t=>String(t.id)===String(editingTripId)):null;
+  if(previousCustomer&&oldCustomer&&(!masterArchived(oldCustomer)||String(original?.customer_id)===previousCustomer)){
+    setHistoricalTripOption(tripCustomer,previousCustomer,oldCustomer.name,masterArchived(oldCustomer));
+  }
+  window.syncTripCustomerQuickSearch?.();
   if(tripRecordCustomer && currentTripRecordCustomer) tripRecordCustomer.value=currentTripRecordCustomer;
   renderTripSettlementDriverFilter();
   updateSpecialTripFields();
@@ -1461,7 +1501,7 @@ window.loadCustomerQuoteReport=async function(){
   const customerId=document.getElementById("reportCustomer")?.value||"";
   const list=document.getElementById("customerQuoteReportList");
   if(!list)return;
-  const rows=customerItems.filter(item=>item.active && (!customerId || String(item.customer_id)===String(customerId)));
+  const rows=customerItems.filter(item=>item.active && !masterArchived(customers.find(c=>String(c.id)===String(item.customer_id))) && (!customerId || String(item.customer_id)===String(customerId)));
   list.innerHTML="";
   rows.forEach(item=>{
     const customerName=item.customers?.name||customers.find(c=>String(c.id)===String(item.customer_id))?.name||"";
@@ -1863,6 +1903,8 @@ window.saveTrip=async function(){
   if(!trip_date){alert("日期請輸入正確格式，例如 2026/09/06");return}
   if(trip_time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(trip_time)){alert("時間請輸入 24 小時制，例如 08:00 或 13:30");return}
   if(!customer_id){alert("請選擇客戶");return}
+  if(masterArchived(employees.find(e=>String(e.id)===employee_id)) && String(oldTrip?.employee_id)!==employee_id){alert("這位司機已刪除，請選擇其他司機。");return;}
+  if(masterArchived(customers.find(c=>String(c.id)===customer_id)) && String(oldTrip?.customer_id)!==customer_id){alert("這位客戶已刪除，請選擇其他客戶。");return;}
   if(!temporaryVendor && (!customer_item_id||!item)){alert("請選擇或直接輸入廠商");return}
   if(driver_fee<0){alert("司機費不能小於 0");return}
   if(fuel_cost<0){alert("油資不能小於 0");return}
@@ -1888,7 +1930,8 @@ window.editTrip=async function(id){
   document.getElementById("tripFormTitle").textContent="修改司機趟次";
   document.getElementById("tripSaveBtn").textContent="儲存修改";
   document.getElementById("tripCancelBtn").style.display="block";
-  document.getElementById("tripDriver").value=trip.employee_id;
+  const oldDriver=employees.find(e=>String(e.id)===String(trip.employee_id));
+  setHistoricalTripOption(document.getElementById("tripDriver"),trip.employee_id,trip.employees?.name||oldDriver?.name||"原司機",masterArchived(oldDriver));
   document.getElementById("tripDate").value=displayDate(trip.trip_date);
   document.getElementById("tripTime").value=String(trip.trip_time||"").slice(0,5);
    document.getElementById("tripFuel").value=Number(trip.fuel_cost||0);
@@ -1901,16 +1944,11 @@ window.editTrip=async function(id){
   // 修改時先還原原始客戶與廠商；即使選項未載入或已停用，也不能顯示空白。
   const customerSelect=document.getElementById("tripCustomer");
   const customerId=String(trip.customer_id||"");
-  if(customerId&&!Array.from(customerSelect.options).some(o=>o.value===customerId)){
-    const opt=document.createElement("option");
-    opt.value=customerId;
-    opt.textContent=trip.customers?.name||trip.customer_name||"原客戶";
-    customerSelect.appendChild(opt);
-  }
-  customerSelect.value=customerId;
+  const oldCustomer=customers.find(c=>String(c.id)===customerId);
+  setHistoricalTripOption(customerSelect,customerId,trip.customers?.name||oldCustomer?.name||trip.customer_name||"原客戶",masterArchived(oldCustomer));
   window.syncTripCustomerQuickSearch?.();
   const customerSearch=document.getElementById("tripCustomerSearch");
-  if(customerSearch)customerSearch.value=trip.customers?.name||customerSelect.selectedOptions[0]?.textContent||"";
+  if(customerSearch)customerSearch.value=customerSelect.selectedOptions[0]?.textContent||trip.customers?.name||"";
   await loadTripItems();
   await loadTripLocations(trip.description||"");
   const itemSelect=document.getElementById("tripItem");
@@ -1940,7 +1978,7 @@ window.editTrip=async function(id){
     window.syncTripItemQuickSearch?.();
     const c=document.getElementById("tripCustomerSearch");
     const i=document.getElementById("tripItemSearch");
-    if(c)c.value=trip.customers?.name||customerSelect.selectedOptions[0]?.textContent||"";
+    if(c)c.value=customerSelect.selectedOptions[0]?.textContent||trip.customers?.name||"";
     if(i)i.value=originalTemporaryVendor||trip.customer_items?.name||itemSelect.selectedOptions[0]?.textContent||"";
   });
 };
@@ -1949,6 +1987,8 @@ window.cancelTripEdit=function(){
   document.getElementById("tripFormTitle").textContent="新增司機趟次";
   document.getElementById("tripSaveBtn").textContent="儲存趟次";
   document.getElementById("tripCancelBtn").style.display="none";
+  clearHistoricalTripOptions(document.getElementById("tripDriver"));
+  clearHistoricalTripOptions(document.getElementById("tripCustomer"));
   document.getElementById("tripDriver").value="";
   document.getElementById("tripDate").value=displayDate(today());
   document.getElementById("tripTime").value="08:00";
@@ -2417,14 +2457,14 @@ function setupReportsSection(){
 function renderTripSettlementDriverFilter(){
   const sel=document.getElementById("tripSettlementDriver"); if(!sel)return;
   const old=sel.value; sel.innerHTML='<option value="">請選擇司機</option>';
-  employees.forEach(e=>{const o=document.createElement("option");o.value=e.id;o.textContent=e.license_plate?`${e.name}｜${e.license_plate}`:e.name;sel.appendChild(o)});
+  employees.forEach(e=>{const o=document.createElement("option");o.value=e.id;o.textContent=historicalMasterName(e,e.license_plate?`${e.name}｜${e.license_plate}`:e.name);sel.appendChild(o)});
   if([...sel.options].some(o=>String(o.value)===String(old)))sel.value=old;
 }
 
 function renderCalendarDriverFilter(){
   const select=document.getElementById('calendarDriver'); if(!select)return;
   const old=select.value; select.innerHTML='<option value="">全部司機</option>';
-  employees.forEach(e=>{const o=document.createElement('option');o.value=e.id;o.textContent=e.license_plate?`${e.name}｜${e.license_plate}`:e.name;select.appendChild(o)});
+  employees.forEach(e=>{const o=document.createElement('option');o.value=e.id;o.textContent=historicalMasterName(e,e.license_plate?`${e.name}｜${e.license_plate}`:e.name);select.appendChild(o)});
   if([...select.options].some(o=>String(o.value)===String(old)))select.value=old;
   renderCalendarLegend();
 }
@@ -2534,7 +2574,7 @@ function populateBillingCustomers(){
   customers.forEach(c=>{
     const o=document.createElement("option");
     o.value=c.id;
-    o.textContent=c.name+(c.tax_id?`｜統編 ${c.tax_id}`:"");
+    o.textContent=historicalMasterName(c,c.name+(c.tax_id?`｜統編 ${c.tax_id}`:""));
     sel.appendChild(o);
   });
   if(current)sel.value=current;
@@ -2999,7 +3039,7 @@ document.addEventListener("keydown", function(event){
   function close(){results.classList.remove('open')}
   function refresh(){
    const q=input.value.trim().toLocaleLowerCase();
-   matches=Array.from(sel.options).filter(o=>o.value&&o.textContent.toLocaleLowerCase().includes(q));
+   matches=Array.from(sel.options).filter(o=>o.value&&(!o.dataset.historical||o.selected)&&o.textContent.toLocaleLowerCase().includes(q));
    results.replaceChildren();cursor=0;
    matches.forEach((o,i)=>{
     const b=document.createElement('button');b.type='button';b.className='quick-search-choice'+(i===0?' active':'');

@@ -298,9 +298,23 @@ input[type="number"]::-webkit-inner-spin-button{
 .quick-search-choice:hover,.quick-search-choice.active{background:#e4f3f8}
 </style><style>
 @media (max-width:700px){
-#transactions #invDetailHead th:nth-child(3),#transactions #transactionList td:nth-child(3){min-width:140px;white-space:nowrap;}
-#transactions #invDetailHead th:nth-child(2),#transactions #transactionList td:nth-child(2){white-space:nowrap;}
-#transactions .table-wrap{overflow-x:auto;}
+/* 手機專用：固定金額、姓名、日期寬度，抬頭利用剩餘空間；操作仍可右滑使用。 */
+#invoiceDetailCard{padding:12px;}
+#transactions #invoiceDetailWrap{overflow-x:auto;max-width:100%;}
+#transactions #invoiceDetailTable{table-layout:fixed;width:calc(100% + 92px);min-width:336px;font-size:13px;margin-top:12px;}
+#transactions #invoiceDetailTable[data-rate-count="2"]{min-width:397px;}
+#transactions #invoiceDetailTable .inv-col-name{width:40px;}
+#transactions #invoiceDetailTable .inv-col-date{width:43px;}
+#transactions #invoiceDetailTable .inv-col-amount{width:68px;}
+#transactions #invoiceDetailTable .inv-col-rate{width:61px;}
+#transactions #invoiceDetailTable .inv-col-actions{width:92px;}
+#transactions #invoiceDetailTable th,#transactions #invoiceDetailTable td{padding:5px 3px;line-height:1.3;vertical-align:middle;}
+#transactions #invoiceDetailTable th:nth-child(3),#transactions #transactionList td:nth-child(3){min-width:0;white-space:normal;overflow-wrap:anywhere;}
+#transactions #transactionList td:first-child{white-space:normal;overflow-wrap:anywhere;}
+#transactions #invDetailHead th:nth-child(n+4):not(:last-child),#transactions #transactionList td:nth-child(n+4):not(:last-child),#transactions #invDetailFoot td:nth-child(n+2):not(:last-child){text-align:right;font-variant-numeric:tabular-nums;}
+#transactions #transactionList td.actions{display:table-cell;white-space:nowrap;padding:3px;}
+#transactions #transactionList td.actions button{font-size:12px;padding:5px 6px;margin:0 1px;border-radius:6px;}
+#transactions #invDetailHead th:last-child{text-align:center;}
 }
 </style>
 </head>
@@ -393,9 +407,9 @@ input[type="number"]::-webkit-inner-spin-button{
 <div class="form-field"><label for="invCompany">抬頭</label><div id="invCompanyPicker" style="position:relative"><div style="display:flex;gap:4px"><input id="invCompany" required autocomplete="off" style="min-width:0;flex:1" onfocus="showInvoiceCompanies()" oninput="showInvoiceCompanies()"><button type="button" aria-label="展開抬頭清單" onclick="toggleInvoiceCompanies()" style="width:36px;padding:0;flex:none">▼</button></div><div id="invCompanies" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:100;background:white;border:1px solid #d5dddd;border-radius:8px;box-shadow:0 4px 12px #0002;max-height:240px;overflow:auto"></div></div></div>
 <div class="form-field"><label for="invAmount">未稅金額</label><input id="invAmount" type="number" min="1" step="1" required oninput="invoicePreview()"></div></div>
 <div id="invPreview" class="form-hint" style="margin:10px 0"></div><button id="transactionSaveBtn" type="submit">儲存發票（Enter）</button><button id="transactionCancelBtn" type="button" class="btn-secondary" style="display:none" onclick="resetTaxInvoice()">取消修改</button></form></div>
-<div class="card"><h2>發票營業稅明細及統計</h2><div class="grid"><div class="form-field"><label>查看月份</label><input id="invMonth" type="text" inputmode="numeric" autocomplete="off" placeholder="例如 12 或 11512" onchange="applyInvoiceMonth()" onkeydown="if(event.key==='Enter'){event.preventDefault();applyInvoiceMonth();}"></div><div class="form-field"><label>查看人員</label><select id="invPersonFilter" onchange="renderTaxInvoices()"><option value="">全部人員</option></select></div></div>
+<div class="card" id="invoiceDetailCard"><h2>發票營業稅明細及統計</h2><div class="grid"><div class="form-field"><label>查看月份</label><input id="invMonth" type="text" inputmode="numeric" autocomplete="off" placeholder="例如 12 或 11512" onchange="applyInvoiceMonth()" onkeydown="if(event.key==='Enter'){event.preventDefault();applyInvoiceMonth();}"></div><div class="form-field"><label>查看人員</label><select id="invPersonFilter" onchange="renderTaxInvoices()"><option value="">全部人員</option></select></div></div>
 <div class="report-actions"><button onclick="invEl('invPersonFilter').value='';renderTaxInvoices()">顯示全部</button><button class="btn-secondary" onclick="exportTaxInvoices()">Excel 匯出</button></div><p id="invStatus" role="status"></p><div id="invSummary" class="summary" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))"></div>
-<div class="table-wrap"><table><thead><tr id="invDetailHead"></tr></thead><tbody id="transactionList"></tbody><tfoot id="invDetailFoot"></tfoot></table></div></div><div class="card" id="periodTaxPanel" style="margin-top:16px;display:none"><h3>每期營業稅</h3><form id="periodTaxForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><input id="ptPeriod" placeholder="日期 11407-08" required style="width:140px"><input id="ptDue" type="number" min="0" step="1" placeholder="應繳金額" required style="width:140px"><input id="ptAgent" type="number" min="0" step="1" placeholder="代開金額" required style="width:140px"><span>實際繳納：<strong id="ptPreview">0</strong></span><button type="submit">儲存（Enter）</button><button type="button" id="ptCancel" hidden>取消修改</button></form><div id="ptStatus"></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>應繳金額</th><th>代開金額</th><th>實際繳納</th><th>操作</th></tr></thead><tbody id="ptRows"></tbody></table></div></div></section>
+<div class="table-wrap" id="invoiceDetailWrap"><table id="invoiceDetailTable"><colgroup id="invoiceDetailCols"></colgroup><thead><tr id="invDetailHead"></tr></thead><tbody id="transactionList"></tbody><tfoot id="invDetailFoot"></tfoot></table></div></div><div class="card" id="periodTaxPanel" style="margin-top:16px;display:none"><h3>每期營業稅</h3><form id="periodTaxForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><input id="ptPeriod" placeholder="日期 11407-08" required style="width:140px"><input id="ptDue" type="number" min="0" step="1" placeholder="應繳金額" required style="width:140px"><input id="ptAgent" type="number" min="0" step="1" placeholder="代開金額" required style="width:140px"><span>實際繳納：<strong id="ptPreview">0</strong></span><button type="submit">儲存（Enter）</button><button type="button" id="ptCancel" hidden>取消修改</button></form><div id="ptStatus"></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>應繳金額</th><th>代開金額</th><th>實際繳納</th><th>操作</th></tr></thead><tbody id="ptRows"></tbody></table></div></div></section>
 
 <!-- 行事曆 -->
 <section id="calendar" class="section">
@@ -1205,6 +1219,7 @@ function invoiceIsUserOne(){return currentUserRole!=='admin' && String(currentUs
 function invoiceLimitedMobile(){return invoiceIsUserOne() && invoiceMobileView.matches;}
 invoiceMobileView.addEventListener('change',()=>{if(currentUser)renderTaxInvoices();});
 function renderTaxInvoices(){const rows=filteredTaxInvoices(),t=taxTotals(rows),rates=invoiceDetailRates();const summaries=invoiceLimitedMobile()?[['發票張數',rows.length],[invoiceIsUserOne()?'應稅合計':'含稅合計',t[2]],...rates.map(rate=>[rate+'%',rows.reduce((sum,r)=>sum+(invoiceRateValue(r,rate)||0),0)])]:[['發票張數',rows.length],['未稅合計',t[0]],['營業稅 5%',t[1]],[invoiceIsUserOne()?'應稅合計':'含稅合計',t[2]],...rates.map(rate=>[rate+'%',rows.reduce((sum,r)=>sum+(invoiceRateValue(r,rate)||0),0)])];invEl('invSummary').classList.toggle('invoice-compact-mobile',invoiceLimitedMobile());invEl('invSummary').innerHTML=summaries.map(([x,n])=>`<div class="summary-box">${x}<strong>${money(n)}</strong></div>`).join('');
+const table=invEl('invoiceDetailTable'),cols=invEl('invoiceDetailCols');table.dataset.rateCount=String(rates.length);cols.replaceChildren();for(const role of ['name','date','company','amount',...rates.map(()=> 'rate'),'actions']){const col=document.createElement('col');col.className='inv-col-'+role;cols.append(col);}
 const head=invEl('invDetailHead');head.replaceChildren();for(const label of ['姓名','日期','抬頭','應稅',...rates.map(r=>r+'%'),'操作']){const th=document.createElement('th');th.textContent=label;head.append(th);}
 const body=invEl('transactionList');body.replaceChildren();for(const r of rows){const tr=document.createElement('tr');for(const v of [r.person||"未指定",displayDate(r.date).slice(-5),r.company,money(r.amount+tax5(r.amount)),...rates.map(rate=>{const n=invoiceRateValue(r,rate);return n===null?'—':money(n);})]){const td=tr.insertCell();td.textContent=v;}const td=tr.insertCell();td.className='actions';for(const [label,cls,fn] of [['修改','btn-secondary',()=>editTaxInvoice(r)],['刪除','btn-danger',()=>deleteTaxInvoice(r)]]){const b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=fn;td.append(b);}body.append(tr);}
 const foot=invEl('invDetailFoot');foot.replaceChildren();const tr=foot.insertRow();tr.style.fontWeight='bold';tr.style.background='#f2f5f6';const label=tr.insertCell();label.colSpan=4;label.textContent='總計';for(const rate of rates){const td=tr.insertCell();td.textContent=money(rows.reduce((sum,r)=>sum+(invoiceRateValue(r,rate)||0),0));}tr.insertCell();}
